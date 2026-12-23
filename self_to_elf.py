@@ -123,7 +123,23 @@ def self_to_elf(data, max_size=DEFAULT_MAX_SIZE, notices=None):
     require(data[:4] in SELF_MAGICS, "not a supported SELF file")
     require(max_size > 0, "ELF output size limit must be positive")
     require(len(data) >= 32, "truncated SELF header")
-    require(data[4:12] == bytes.fromhex("0001011201010000"),
+    # The original parser only accepted the legacy SELF header:
+    # version=0, mode=1, endian=1, attrs=0x12, key_type=0x101.
+    #
+    # PS5 fake-signed/plaintext SELF dumps can also use:
+    # version=0x10, mode=1, endian=1, attrs=0x12,
+    # key_type=0x10000101.
+    #
+    # Accept that exact PS5 variant, but do not infer that the payload is
+    # plaintext from the header: the per-segment ENCR/DFLG checks below
+    # remain mandatory.
+    legacy_header = data[4:12] == bytes.fromhex("0001011201010000")
+    ps5_plain_header = (
+        data[:4] == bytes.fromhex("5414f5ee")
+        and data[4:8] == bytes.fromhex("10010112")
+        and struct.unpack_from("<I", data, 8)[0] == 0x10000101
+    )
+    require(legacy_header or ps5_plain_header,
             "unsupported SELF version/encoding")
     header_size, metadata_size, self_size = struct.unpack_from("<HHQ", data, 12)
     entry_count, = struct.unpack_from("<H", data, 24)
